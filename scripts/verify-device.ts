@@ -10,6 +10,10 @@ const checks: [string, string][] = [
   ],
   ["NoMount kernel API", "/data/adb/modules/nomount/bin/nm version"],
   [
+    "Post-boot access verification",
+    `cat ${mod}/logs/service.log; grep -q '^VERIFIED:' ${mod}/logs/service.log`,
+  ],
+  [
     "VFS rule (inspect target and backing path)",
     "/data/adb/modules/nomount/bin/nm rule list",
   ],

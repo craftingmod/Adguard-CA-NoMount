@@ -6,6 +6,7 @@ export const root = resolve(import.meta.dir, "..")
 export const moduleFiles = [
   "module.prop",
   "post-fs-data.sh",
+  "service.sh",
   "customize.sh",
   "README.md",
 ]

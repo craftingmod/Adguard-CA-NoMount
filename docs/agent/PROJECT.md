@@ -22,7 +22,11 @@ DER는 최상위 SEQUENCE의 길이와 실제 파일 크기가 일치하는지, 
 
 모듈 내부에서 복사·외형 검사한 스냅샷에 root:root, 0644를 설정하고 실제 Conscrypt CA에서 읽은 SELinux 레이블을 적용한 뒤 원자적으로 교체합니다. SELinux가 활성화됐는데 레이블을 읽거나 적용할 수 없으면 실패합니다. 인증서 삭제·빈 파일·외형 검사 실패·NoMount 비활성화 등 실패 시 기존 목적지 인증서를 제거하고 부팅을 계속합니다. 모듈 스크립트가 아예 실행되지 않는 환경에서는 이 정리가 실행될 수 없습니다.
 
-생성 파일은 모듈 내부의 `logs/boot.log`, 일시적인 `apex/com.android.conscrypt/cacerts/.cert.tmp`, 최종 `0f4ed297.0`뿐입니다. 로그는 매 부팅 덮어씁니다. `PREPARED`는 파일 준비 완료이며 주입이나 앱 신뢰 성공을 뜻하지 않습니다. 직접 마운트나 규칙 추가를 하지 않습니다.
+생성 파일은 모듈 내부의 `logs/boot.log`, `logs/service.log`, 일시적인 `apex/com.android.conscrypt/cacerts/.cert.tmp`, 최종 `0f4ed297.0`입니다. 로그는 각 훅 실행 시 덮어씁니다. `PREPARED`는 파일 준비 완료이며 주입이나 앱 신뢰 성공을 뜻하지 않습니다. 직접 마운트는 하지 않습니다.
+
+v0.1.3부터 `service.sh`가 부팅 완료, 자신의 mountinfo에 실제 `/apex/com.android.conscrypt` 마운트 존재, NoMount API 준비를 확인합니다. 5초 간격으로 최대 24회 확인하며, 시스템 경로와 준비된 복사본이 다르거나 시스템 경로가 없으면 해당 인증서 규칙만 삭제·재등록합니다. 재등록은 최대 3회이며, NoMount의 `/data/adb/nomount/.inject.lock`에 `flock -n`을 사용해 스캔과 겹치지 않게 합니다. 파일이 같으면 규칙을 변경하지 않습니다. 비활성화·삭제·skip_mount·안전 모드나 준비 실패 시 복구하지 않습니다. 원본 인증서나 다른 모듈의 규칙은 변경하지 않습니다.
+
+`VERIFIED`는 서비스 실행 환경에서 시스템 경로로 읽은 파일이 복사본과 같다는 뜻입니다. 앱별 신뢰를 보장하지 않습니다. 준비 로그와 서비스 로그에 self/init 네임스페이스 및 Conscrypt mountinfo를 기록합니다. 성공 또는 제한 소진 후 종료하므로 이후 재마운트는 감시하지 않습니다. late-load 루트 관리자가 서비스 훅을 실행해야 하며, soft reboot 시 훅 재실행은 보장하지 않습니다. 실제 기기에서 hard reboot → Jailbreak → 모듈 로드 후 자동 복구를 확인해야 합니다.
 
 Android 13 이하, 사용자 0 이외, 버전이 붙은 Conscrypt 별도 경로는 지원하지 않습니다. KernelSU late-load 및 APatch의 다른 실행 순서는 실기기 확인이 필요합니다. 실제 앱이 버전 경로만 조회하는 기기에서는 이 버전을 사용하지 마세요. UID 격리·SELinux·인증서 고정으로 일부 앱에서 동작하지 않을 수 있습니다.
 
@@ -34,6 +38,7 @@ v0.1.1은 KernelSU BusyBox의 `stat -c '%C'`가 레이블 대신 `C`를 출력�
 
 ```sh
 cat /data/adb/modules/adguard-ca-nomount/logs/boot.log
+cat /data/adb/modules/adguard-ca-nomount/logs/service.log
 /data/adb/modules/nomount/bin/nm version
 /data/adb/modules/nomount/bin/nm rule list
 ls -lZ /data/adb/modules/adguard-ca-nomount/apex/com.android.conscrypt/cacerts/
@@ -45,7 +50,7 @@ ls -lZ /data/misc/user/0/cacerts-added/47ec1af8.*
 ```
 
 1. Android 사용자 인증서 설정에서 해당 파일이 AdGuard Personal CA인지 확인합니다. 로그에서 선택한 소스·SHA-256·검증 제한 경고·`PREPARED`를 확인합니다. 목적지 디렉터리에는 최종 CA 한 장만 있어야 합니다. 소스, 모듈 복사본, Android 경로의 SHA-256이 같고 권한·레이블이 기존 CA와 맞아야 합니다.
-2. `nm rule list`에서 Android 목적지와 모듈 내부 파일의 쌍을 확인합니다. NoMount 로그의 `Kernel API ready` → 이 모듈 준비 → NoMount `Injection Complete` 순서를 확인합니다. 순서가 다르면 지원 환경으로 판정하지 않습니다.
+2. `nm rule list`에서 Android 목적지와 모듈 내부 파일의 쌍을 확인합니다. NoMount 로그의 `Kernel API ready` → 이 모듈 준비 → NoMount `Injection Complete` 순서를 확인합니다. 이후 서비스 로그의 `VERIFIED` 및 실제 시스템 경로의 내용 일치를 확인합니다. 최초 규칙이 virtual dir로 등록됐더라도 후속 복구 성공 여부를 별도로 확인합니다.
 3. AdGuard HTTPS 필터링을 켜고 Chrome/Chromium 및 사용자 CA를 신뢰하지 않도록 설정된 테스트 앱에서 실제 HTTPS 요청을 실행합니다. 앱의 인증서 체인과 성공 여부를 기록합니다. root shell의 파일 접근과 앱 신뢰는 별도 검사입니다.
 4. 설치 전후 및 부팅 전후의 `/data/local/tmp` 상태를 외부 관찰 도구로 비교합니다. 모듈은 그 경로에 접근하거나 기존 내용을 정리하지 않습니다. 결과는 루트 관리자·NoMount 자체의 접근과 구분합니다. `/proc/1/mountinfo`와 앱 프로세스의 mountinfo도 전후 비교하여 추가 tmpfs/bind mount가 없는지 확인합니다.
 5. AdGuard CA 재발급 후 재부팅하여 SHA-256과 내용 일치가 바뀌는지 확인합니다. 후보 삭제·빈 파일·외형 손상·NoMount 비활성화 각각 재부팅 후 모듈 목적지 파일이 없어야 합니다. 외형을 유지한 내용 변조는 모듈이 거부하지 않는다는 점도 구분합니다. Intermediate는 사용자 저장소에 남아 있어야 합니다.
@@ -58,4 +63,4 @@ ls -lZ /data/misc/user/0/cacerts-added/47ec1af8.*
 touch /data/adb/modules/adguard-ca-nomount/disable
 ```
 
-재부팅 후 해당 VFS 규칙과 Android 경로의 주입이 사라졌는지 확인합니다. 사용자 저장소나 다른 시스템 CA는 삭제하지 않습니다. 부팅 중 수동 재실행은 지원하지 않습니다. 기존 NoMount 규칙과 프로세스 캐시를 제거하려면 재부팅해야 합니다.
+재부팅 후 해당 VFS 규칙과 Android 경로의 주입이 사라졌는지 확인합니다. 사용자 저장소나 다른 시스템 CA는 삭제하지 않습니다. 준비 스크립트의 부팅 중 수동 재실행은 지원하지 않습니다. 서비스는 접근 실패 시 해당 규칙만 재등록하며 앱의 인증서 캐시는 갱신하지 않습니다.
