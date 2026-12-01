@@ -9,10 +9,6 @@ MAX_REPAIRS=3
 INTERVAL=5
 umask 077
 
-mkdir -p "$MODDIR/logs" || exit 0
-exec > "$MODDIR/logs/service.log" 2>&1
-echo "AdGuard CA access verification: $(date -u)"
-
 eligible() {
     for marker in disable remove skip_mount; do
         [ ! -e "$MODDIR/$marker" ] && [ ! -e "$NOMOUNT/$marker" ] || return 1
@@ -24,10 +20,15 @@ eligible() {
     grep -Eq '^metamodule=(true|1)$' "$NOMOUNT/module.prop"
 }
 
+apex_ready() {
+    awk '$5 == "/apex/com.android.conscrypt" { found = 1 } END { exit !found }' "$1"
+}
+
 diagnostics() {
     echo "Diagnostics: $(date -u)"
     echo 'Namespace: self / init'
-    readlink /proc/self/ns/mnt /proc/1/ns/mnt
+    readlink /proc/self/ns/mnt
+    readlink /proc/1/ns/mnt
     grep conscrypt /proc/self/mountinfo /proc/1/mountinfo
     ls -ldZ /apex/com.android.conscrypt /apex/com.android.conscrypt/cacerts
     "$NOMOUNT/bin/nm" rule list
@@ -59,19 +60,33 @@ verify_or_repair() (
     return 2
 )
 
+if [ "${1:-}" = --verify-global ]; then
+    apex_ready /proc/self/mountinfo || exit 1
+    verify_or_repair
+    exit "$?"
+fi
+
+mkdir -p "$MODDIR/logs" || exit 0
+exec > "$MODDIR/logs/service.log" 2>&1
+echo "AdGuard CA access verification: $(date -u)"
 diagnostics
 CHECK=0
 REPAIRS=0
 while [ "$CHECK" -lt "$MAX_CHECKS" ]; do
     eligible || { echo 'SKIPPED: module disabled or no prepared certificate'; exit 0; }
     CHECK=$((CHECK + 1))
-    # An existing directory can be a NoMount virtual directory. Require an
-    # actual APEX entry in this process's view, not just a directory test.
-    if [ "$(getprop sys.boot_completed)" = 1 ] &&
-        awk '$5 == "/apex/com.android.conscrypt" { found = 1 } END { exit !found }' /proc/self/mountinfo &&
-        "$NOMOUNT/bin/nm" version; then
-        verify_or_repair
-        RESULT=$?
+    if [ "$(getprop sys.boot_completed)" = 1 ] && "$NOMOUNT/bin/nm" version; then
+        RESULT=1
+        if apex_ready /proc/self/mountinfo; then
+            verify_or_repair
+            RESULT=$?
+        elif [ -x /data/adb/ksu/bin/busybox ] && apex_ready /proc/1/mountinfo; then
+            # NoMount resolves the APEX directory in the caller's namespace.
+            echo 'RETRY: using the KernelSU global namespace'
+            ADGUARD_CA_SERVICE="$0" su -M -p -c \
+                'ASH_STANDALONE=1 exec /data/adb/ksu/bin/busybox sh "$ADGUARD_CA_SERVICE" --verify-global'
+            RESULT=$?
+        fi
         case "$RESULT" in
             0) exit 0 ;;
             2) REPAIRS=$((REPAIRS + 1)) ;;

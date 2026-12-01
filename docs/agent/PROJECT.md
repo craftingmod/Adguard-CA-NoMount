@@ -24,7 +24,7 @@ DER는 최상위 SEQUENCE의 길이와 실제 파일 크기가 일치하는지, 
 
 생성 파일은 모듈 내부의 `logs/boot.log`, `logs/service.log`, 일시적인 `apex/com.android.conscrypt/cacerts/.cert.tmp`, 최종 `0f4ed297.0`입니다. 로그는 각 훅 실행 시 덮어씁니다. `PREPARED`는 파일 준비 완료이며 주입이나 앱 신뢰 성공을 뜻하지 않습니다. 직접 마운트는 하지 않습니다.
 
-v0.1.3부터 `service.sh`가 부팅 완료, 자신의 mountinfo에 실제 `/apex/com.android.conscrypt` 마운트 존재, NoMount API 준비를 확인합니다. 5초 간격으로 최대 24회 확인하며, 시스템 경로와 준비된 복사본이 다르거나 시스템 경로가 없으면 해당 인증서 규칙만 삭제·재등록합니다. 재등록은 최대 3회이며, NoMount의 `/data/adb/nomount/.inject.lock`에 `flock -n`을 사용해 스캔과 겹치지 않게 합니다. 파일이 같으면 규칙을 변경하지 않습니다. 비활성화·삭제·skip_mount·안전 모드나 준비 실패 시 복구하지 않습니다. 원본 인증서나 다른 모듈의 규칙은 변경하지 않습니다.
+v0.1.3부터 `service.sh`가 부팅 완료, 실제 `/apex/com.android.conscrypt` 마운트, NoMount API 준비를 확인합니다. v0.1.4부터 서비스의 마운트 네임스페이스에 APEX가 없고 init에 있는 KernelSU 기기에서는 `su -M`으로 전역 네임스페이스에서 APEX를 다시 확인한 뒤 복구를 수행합니다. 5초 간격으로 최대 24회 확인하며, 시스템 경로와 준비된 복사본이 다르거나 시스템 경로가 없으면 해당 인증서 규칙만 삭제·재등록합니다. 재등록은 최대 3회이며, NoMount의 `/data/adb/nomount/.inject.lock`에 `flock -n`을 사용해 스캔과 겹치지 않게 합니다. 파일이 같으면 규칙을 변경하지 않습니다. 비활성화·삭제·skip_mount·안전 모드나 준비 실패 시 복구하지 않습니다. 원본 인증서나 다른 모듈의 규칙은 변경하지 않습니다.
 
 `VERIFIED`는 서비스 실행 환경에서 시스템 경로로 읽은 파일이 복사본과 같다는 뜻입니다. 앱별 신뢰를 보장하지 않습니다. 준비 로그와 서비스 로그에 self/init 네임스페이스 및 Conscrypt mountinfo를 기록합니다. 성공 또는 제한 소진 후 종료하므로 이후 재마운트는 감시하지 않습니다. late-load 루트 관리자가 서비스 훅을 실행해야 하며, soft reboot 시 훅 재실행은 보장하지 않습니다. 실제 기기에서 hard reboot → Jailbreak → 모듈 로드 후 자동 복구를 확인해야 합니다.
 

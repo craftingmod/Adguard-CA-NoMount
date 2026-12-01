@@ -30,7 +30,8 @@ fi
 exec > "$MODDIR/logs/boot.log" 2>&1
 echo "AdGuard CA preparation: $(date -u)"
 echo 'Namespace: self / init'
-readlink /proc/self/ns/mnt /proc/1/ns/mnt
+readlink /proc/self/ns/mnt
+readlink /proc/1/ns/mnt
 grep conscrypt /proc/self/mountinfo /proc/1/mountinfo
 rm -f "$TEMP" || fail 'Cannot clear temporary files'
 
